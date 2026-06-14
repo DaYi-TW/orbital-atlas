@@ -1,13 +1,11 @@
 // Voyager 1 & 2 grand-tour trajectories, built from real launch and planetary
-// flyby dates. Each waypoint's position is the actual heliocentric location of the
-// flyby planet on that date (via ephemeris.js); between waypoints we interpolate
-// with a Catmull-Rom spline. After the last planet the probe coasts radially
-// outward into interstellar space along its real asymptotic direction. Distances
-// are in AU, time in seconds from launch.
+// flyby dates. The trajectory is *physically integrated* (Sun point-mass gravity,
+// RK4) with each leg Lambert-targeted to hit the next planet on its real flyby
+// date, and a real gravity assist at the final planet flinging the probe out of
+// the ecliptic (V1 north, V2 south). See voyagerPhysics.js. Distances are in AU,
+// time in seconds from launch.
 
-import { planetPos } from './ephemeris.js';
-
-const DAY = 86400_000; // ms
+import { buildVoyagerPhysics } from './voyagerPhysics.js';
 
 // Real mission milestones. dist = published closest-approach / heliocentric distance.
 const MISSIONS = {
@@ -19,8 +17,9 @@ const MISSIONS = {
       { name: 'jupiter', body: 'jupiter', date: Date.UTC(1979, 2, 5) },   // 1979-03-05
       { name: 'saturn',  body: 'saturn',  date: Date.UTC(1980, 10, 12) }, // 1980-11-12
     ],
-    // after Saturn, V1 was deflected ~35 deg above the ecliptic, heading outward.
+    // after Saturn (Titan flyby) V1 was deflected north, out of the ecliptic.
     escapeDir: [0.30, -0.62, 0.72],
+    escapeSign: +1, // deflect north (+Z) at the final flyby
     end: Date.UTC(2025, 0, 1),
     events: [
       { date: Date.UTC(1977, 8, 5),   code: 'LCH', phase: 'Launch',         title: 'Launch from Cape Canaveral', desc: 'Titan IIIE / Centaur lifts Voyager 1 onto a fast Jupiter trajectory.' },
@@ -41,8 +40,9 @@ const MISSIONS = {
       { name: 'uranus',  body: 'uranus',  date: Date.UTC(1986, 0, 24) },  // 1986-01-24
       { name: 'neptune', body: 'neptune', date: Date.UTC(1989, 7, 25) },  // 1989-08-25
     ],
-    // after Neptune, V2 dipped ~48 deg below the ecliptic.
+    // after Neptune (north-pole pass to reach Triton) V2 dipped south, below the ecliptic.
     escapeDir: [-0.45, -0.30, -0.84],
+    escapeSign: -1, // deflect south (-Z) at the final flyby
     end: Date.UTC(2025, 0, 1),
     events: [
       { date: Date.UTC(1977, 7, 20),  code: 'LCH', phase: 'Launch',        title: 'Launch from Cape Canaveral', desc: 'Launched 16 days before Voyager 1 onto the slower grand-tour path.' },
@@ -56,66 +56,12 @@ const MISSIONS = {
   },
 };
 
-function catmull(p0, p1, p2, p3, t) {
-  const t2 = t * t, t3 = t2 * t;
-  return 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
-}
-
-// Build a sampled trajectory ({t, pos} in AU) for a Voyager mission.
+// Build a physically-integrated trajectory ({t, pos} in AU) for a Voyager mission.
+// The heavy lifting (RK4 Sun-gravity integration, Lambert leg targeting, final
+// gravity assist) lives in voyagerPhysics.js; here we just pass the mission data.
 export function buildVoyager(which) {
   const m = MISSIONS[which];
-  const launch = m.launch;
-
-  // Control points: each flyby planet's real position on the flyby date.
-  const ctrl = m.waypoints.map((w) => ({
-    t: (w.date - launch) / 1000,
-    pos: planetPos(w.body, w.date),
-  }));
-
-  // Append an interstellar coast point: continue outward from the last flyby along
-  // the published escape direction, out to where the probe is by `end`.
-  const lastWp = m.waypoints[m.waypoints.length - 1];
-  const endDist = which === 'voyager1' ? 165 : 136; // AU at ~2025
-  const lp = ctrl[ctrl.length - 1].pos;
-  const d = m.escapeDir;
-  const dn = Math.hypot(d[0], d[1], d[2]);
-  const escape = [
-    lp[0] + (d[0] / dn) * endDist,
-    lp[1] + (d[1] / dn) * endDist,
-    lp[2] + (d[2] / dn) * endDist,
-  ];
-  ctrl.push({ t: (m.end - launch) / 1000, pos: escape });
-
-  // Sample the Catmull-Rom spline through the control points.
-  const samples = [];
-  const SEG = 90;
-  for (let i = 0; i < ctrl.length - 1; i++) {
-    const p0 = ctrl[Math.max(0, i - 1)].pos;
-    const p1 = ctrl[i].pos;
-    const p2 = ctrl[i + 1].pos;
-    const p3 = ctrl[Math.min(ctrl.length - 1, i + 2)].pos;
-    const t1 = ctrl[i].t, t2 = ctrl[i + 1].t;
-    for (let s = 0; s < SEG; s++) {
-      const u = s / SEG;
-      samples.push({
-        t: t1 + (t2 - t1) * u,
-        pos: [
-          catmull(p0[0], p1[0], p2[0], p3[0], u),
-          catmull(p0[1], p1[1], p2[1], p3[1], u),
-          catmull(p0[2], p1[2], p2[2], p3[2], u),
-        ],
-      });
-    }
-  }
-  samples.push({ t: ctrl[ctrl.length - 1].t, pos: ctrl[ctrl.length - 1].pos });
-
-  const duration = (m.end - launch) / 1000;
-  const events = m.events.map((e) => ({ ...e, t: (e.date - launch) / 1000 }));
-
-  let maxDist = 0;
-  for (const s of samples) maxDist = Math.max(maxDist, Math.hypot(...s.pos));
-
-  return { samples, events, duration, launch, label: m.label, maxDist, kind: 'voyager' };
+  return buildVoyagerPhysics(m);
 }
 
 // AU sample interpolation at time t (s).

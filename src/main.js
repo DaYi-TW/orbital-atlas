@@ -27,7 +27,7 @@ const els = {
   queue: $('queue'), metSmall: $('metSmall'), scrub: $('scrub'), mapTitle: $('mapTitle'),
   playBtn: $('playBtn'), resetBtn: $('resetBtn'), mode: $('mode'),
   trueScale: $('trueScale'), trails: $('trails'), guides: $('guides'),
-  minimap: $('minimap'),
+  minimap: $('minimap'), method: $('method'), vecTitle: $('vecTitle'),
 };
 
 // ---- Simulation clock (persists across mission swaps; reset on load) ----
@@ -80,6 +80,8 @@ function loadMission(key) {
     els.stat1Val.textContent = `${Math.round(traj.minMoon).toLocaleString()} km center`;
     els.stat2Label.textContent = 'MAX EARTH';
     els.stat2Val.textContent = formatKm(traj.maxEarth);
+    els.vecTitle.textContent = 'Propagated State Vectors';
+    els.method.textContent = 'RK4 (Earth+Moon)';
     els.mode.style.display = '';
     els.minimap.parentElement.style.display = '';
   } else {
@@ -87,6 +89,8 @@ function loadMission(key) {
     els.stat1Val.textContent = `${traj.events.filter((e) => /flyby/i.test(e.phase)).length} flybys`;
     els.stat2Label.textContent = 'MAX SUN';
     els.stat2Val.textContent = traj.maxDist.toFixed(1) + ' AU';
+    els.vecTitle.textContent = 'Propagated State Vectors';
+    els.method.textContent = 'RK4 + gravity assist';
     els.mode.style.display = 'none';   // Full/Outbound/Return is Artemis-only
     els.minimap.parentElement.style.display = '';
   }
