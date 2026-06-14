@@ -72,12 +72,14 @@ export class SolarScene {
   }
 
   _sun() {
+    // Kept well inside Earth's 1 AU (=10 world-unit) orbit so the launch point
+    // at Earth reads as separate from the Sun rather than buried in its glow.
     const sun = new THREE.Mesh(
-      new THREE.SphereGeometry(toW(0.6), 32, 24),
+      new THREE.SphereGeometry(toW(0.25), 32, 24),
       new THREE.MeshBasicMaterial({ color: 0xffe08a })
     );
     const glow = new THREE.Mesh(
-      new THREE.SphereGeometry(toW(1.6), 32, 24),
+      new THREE.SphereGeometry(toW(0.5), 32, 24),
       new THREE.MeshBasicMaterial({ color: 0xffb347, transparent: true, opacity: 0.18, side: THREE.BackSide })
     );
     sun.add(glow);
@@ -154,7 +156,9 @@ export class SolarScene {
     );
     this.craftRing = ring;
     g.add(ring);
-    g.scale.setScalar(toW(0.8));
+    // The probe is physically a speck at solar-system scale; keep it tiny but
+    // leave the marker ring so it stays findable when zoomed out.
+    g.scale.setScalar(0.6);
     this.scene.add(g);
     return g;
   }
@@ -173,12 +177,13 @@ export class SolarScene {
   setGuides(on) { this.guides.visible = on; }
 
   frameView() {
-    const box = new THREE.Box3().setFromPoints(this.fullPath);
-    const center = box.getCenter(new THREE.Vector3());
-    const radius = box.getSize(new THREE.Vector3()).length() * 0.5;
+    // Open framed on the inner solar system (out to ~Saturn) so the Earth launch
+    // point and the early flybys read clearly, rather than zooming straight out
+    // to the ~163 AU interstellar leg where the whole planetary system is a dot.
+    // The user can drag out to see the full grand tour (maxDistance allows it).
     this.controls.target.set(0, 0, 0);
-    const dist = radius * 1.2;
-    this.camera.position.set(center.x * 0.3 + dist * 0.2, dist * 0.7, dist * 0.8);
+    const dist = toW(12); // ~12 AU framing — covers Sun, Earth, Jupiter, Saturn
+    this.camera.position.set(dist * 0.25, dist * 0.7, dist * 0.85);
     this.camera.lookAt(0, 0, 0);
     this.controls.update();
   }
